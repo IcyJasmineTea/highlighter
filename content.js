@@ -10,6 +10,17 @@ const HIGHLIGHT_COLORS = [
 ];
 const DEFAULT_COLOR = HIGHLIGHT_COLORS[0].value;
 
+// 同一次高亮操作创建的所有 <mark> 共享一个分组 ID，点击任意一段即可整组取消
+const GROUP_PREFIX = `${Date.now().toString(36)}-${Math.random()
+  .toString(36)
+  .slice(2, 8)}`;
+let groupSequence = 0;
+
+function createGroupId() {
+  groupSequence += 1;
+  return `${GROUP_PREFIX}-${groupSequence}`;
+}
+
 // --- 消息处理 ---
 
 chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
@@ -31,13 +42,14 @@ function highlightSelection(color) {
   if (!selection || selection.isCollapsed) return;
 
   const fill = resolveColor(color);
+  const groupId = createGroupId();
   const ranges = [];
   for (let i = 0; i < selection.rangeCount; i++) {
     ranges.push(selection.getRangeAt(i));
   }
 
   for (const range of ranges) {
-    wrapRange(range, fill);
+    wrapRange(range, fill, groupId);
   }
 
   selection.removeAllRanges();
@@ -54,7 +66,7 @@ function insertBoundaryMarker(container, offset) {
   return marker;
 }
 
-function wrapRange(range, color) {
+function wrapRange(range, color, groupId) {
   if (range.collapsed) return;
 
   // 选区里没有旧高亮时直接处理，避免插入/移除占位元素带来的额外 DOM 改动
@@ -62,7 +74,7 @@ function wrapRange(range, color) {
     range.intersectsNode(mark)
   );
   if (!hasExistingMarks) {
-    highlightTextInRange(range, color);
+    highlightTextInRange(range, color, groupId);
     return;
   }
 
@@ -98,7 +110,7 @@ function wrapRange(range, color) {
 
     if (contentRange.collapsed) return;
 
-    highlightTextInRange(contentRange, color);
+    highlightTextInRange(contentRange, color, groupId);
   } finally {
     // 出错时清理占位元素
     startMarker.remove();
@@ -106,7 +118,7 @@ function wrapRange(range, color) {
   }
 }
 
-function highlightTextInRange(range, color) {
+function highlightTextInRange(range, color, groupId) {
   // 逐文本节点包裹，只移动文字节点本身，不把段落、列表项、表格单元格等
   // 块级元素塞进 <mark>。否则跨块选区会生成非法结构，文字会错位甚至消失。
   const root = range.commonAncestorContainer;
@@ -135,22 +147,38 @@ function highlightTextInRange(range, color) {
     textRange.setStart(node, start);
     textRange.setEnd(node, end);
     try {
-      textRange.surroundContents(createMark(color));
+      textRange.surroundContents(createMark(color, groupId));
     } catch (_e) {
       // 单个文本节点内不应失败；失败就跳过这一段
     }
   }
 }
 
-function createMark(color) {
+function createMark(color, groupId) {
   const mark = document.createElement('mark');
   mark.style.backgroundColor = color;
   mark.style.cursor = 'pointer';
   mark.classList.add(MARK_CLASS);
+  mark.dataset.highlightGroup = groupId;
   return mark;
 }
 
 // --- 取消高亮 ---
+
+function unwrapMarkGroup(mark) {
+  const groupId = mark.dataset.highlightGroup;
+  if (!groupId) {
+    unwrapMark(mark);
+    return;
+  }
+
+  const marks = [...document.querySelectorAll(`.${MARK_CLASS}`)].filter(
+    (item) => item.dataset.highlightGroup === groupId
+  );
+  for (const item of marks) {
+    unwrapMark(item);
+  }
+}
 
 function unwrapMark(mark) {
   const parent = mark.parentNode;
@@ -170,7 +198,7 @@ function unwrapMark(mark) {
 document.addEventListener('click', (event) => {
   const mark = event.target.closest(`.${MARK_CLASS}`);
   if (mark) {
-    unwrapMark(mark);
+    unwrapMarkGroup(mark);
   }
 });
 

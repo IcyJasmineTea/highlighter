@@ -46,7 +46,8 @@ content.js wraps each selected text-node segment in <mark> with the chosen color
 
 ### Unhighlight
 
-- **Click on highlighted text** → `content.js` listens for clicks on `<mark>` elements and directly unwraps that specific mark.
+- **Click on highlighted text** → `content.js` listens for clicks on `<mark>` elements and unwraps the whole highlight group that mark belongs to.
+- Every highlight action assigns one shared group id (`data-highlight-group`) to all `<mark>` elements it creates. Clicking any segment of a selection that spans multiple text nodes or block elements therefore removes the entire highlight from that action, while separate highlight actions remain independent.
 - Unwrapping preserves the underlying text content.
 
 ### Lifetime
@@ -109,7 +110,7 @@ Manual testing checklist:
 3. Select text → verify the floating palette appears next to the selection with five colors
 4. Click a color → verify the selection is highlighted with that color
 5. Select already highlighted text → pick another color → verify the color changes without nested `<mark>` elements
-6. Click on highlighted text → verify it unhighlights
+6. Click on highlighted text → verify the entire highlight from that action is removed (including all segments of a multi-block selection), without affecting highlights from other actions
 7. Select text, right-click → verify "高亮选中文字" appears directly (no submenu, no "取消高亮") → click → verify default highlight appears
 8. Press Ctrl+Shift+H with text selected → verify default highlight appears
 9. Right-click highlighted text → verify there is no highlighter submenu or "取消高亮" item
