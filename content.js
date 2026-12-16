@@ -49,78 +49,17 @@ function highlightSelection(color) {
   }
 
   for (const range of ranges) {
-    wrapRange(range, fill, groupId);
+    highlightTextInRange(range, fill, groupId);
   }
 
   selection.removeAllRanges();
   hidePalette();
 }
 
-function insertBoundaryMarker(container, offset) {
-  const marker = document.createElement('span');
-  marker.style.display = 'none';
-  const pointRange = document.createRange();
-  pointRange.setStart(container, offset);
-  pointRange.collapse(true);
-  pointRange.insertNode(marker);
-  return marker;
-}
-
-function wrapRange(range, color, groupId) {
-  if (range.collapsed) return;
-
-  // 选区里没有旧高亮时直接处理，避免插入/移除占位元素带来的额外 DOM 改动
-  const hasExistingMarks = [...document.querySelectorAll(`.${MARK_CLASS}`)].some((mark) =>
-    range.intersectsNode(mark)
-  );
-  if (!hasExistingMarks) {
-    highlightTextInRange(range, color, groupId);
-    return;
-  }
-
-  // 先用占位元素固定选区边界：展开已有 mark 会移动或删除选区边界所在的
-  // 节点（例如选区正好是 mark 的 contents），直接操作会让 Range 失效。
-  const startContainer = range.startContainer;
-  const startOffset = range.startOffset;
-  const endContainer = range.endContainer;
-  const endOffset = range.endOffset;
-  // 先插尾部占位，再插头部占位，避免同一文本节点被拆分时偏移量错乱。
-  const endMarker = insertBoundaryMarker(endContainer, endOffset);
-  const startMarker = insertBoundaryMarker(startContainer, startOffset);
-
-  try {
-    // 选出与选区相交的已有 mark 并全部展开（用占位元素定位，Range 不会失效）
-    const markRange = document.createRange();
-    markRange.setStartAfter(startMarker);
-    markRange.setEndBefore(endMarker);
-    const marks = [...document.querySelectorAll(`.${MARK_CLASS}`)].filter((mark) =>
-      markRange.intersectsNode(mark)
-    );
-    for (const mark of marks) {
-      unwrapMark(mark);
-    }
-
-    const contentRange = document.createRange();
-    contentRange.setStartAfter(startMarker);
-    contentRange.setEndBefore(endMarker);
-
-    // 移除占位元素后，Range 会自动收缩到原来的选区内容
-    startMarker.remove();
-    endMarker.remove();
-
-    if (contentRange.collapsed) return;
-
-    highlightTextInRange(contentRange, color, groupId);
-  } finally {
-    // 出错时清理占位元素
-    startMarker.remove();
-    endMarker.remove();
-  }
-}
-
 function highlightTextInRange(range, color, groupId) {
   // 逐文本节点包裹，只移动文字节点本身，不把段落、列表项、表格单元格等
   // 块级元素塞进 <mark>。否则跨块选区会生成非法结构，文字会错位甚至消失。
+  // 与已有高亮重叠时直接嵌套新的 <mark>，按“次”叠加，不展开旧高亮。
   const root = range.commonAncestorContainer;
   const textNodes = [];
   if (root.nodeType === Node.TEXT_NODE) {
