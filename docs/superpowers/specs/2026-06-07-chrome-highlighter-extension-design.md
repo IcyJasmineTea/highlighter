@@ -5,7 +5,7 @@
 
 ## Overview
 
-A minimal Manifest V3 Chrome extension that lets users highlight selected text with a green background on any webpage. Highlights live in memory only — they disappear on page refresh. Designed for reading English articles: highlight unfamiliar words while reading, look them all up afterward.
+A minimal Manifest V3 Chrome extension that lets users highlight selected text with a chosen color on any webpage. Highlights live in memory only — they disappear on page refresh. Designed for reading English articles: highlight unfamiliar words while reading, look them all up afterward.
 
 ## Architecture
 
@@ -22,27 +22,32 @@ No external dependencies. No storage. No options page.
 ## Workflow
 
 ```
-User selects text → right-click menu OR Ctrl+Shift+H
+User selects text → right-click menu OR Ctrl+Shift+H OR a color button next to the selection
        ↓
-background.js → chrome.tabs.sendMessage() → content.js
+(background.js for menu/shortcut) → content.js
        ↓
-content.js wraps Selection Range in <mark> with green background
+content.js wraps Selection Range in <mark> with the chosen color
 ```
 
 ### Highlight
 
 1. `background.js` receives context menu click or keyboard shortcut
 2. Sends a `"highlight"` message to the active tab's content script
-3. `content.js` reads `window.getSelection()`, wraps each selected Range in a `<mark>` element with `style="background-color: #a8f0a8; cursor: pointer;"`
+3. `content.js` reads `window.getSelection()` and wraps each selected Range in a `<mark>` element whose `backgroundColor` is the chosen color. The context menu and the keyboard shortcut use the default color (yellow); the floating color palette uses the clicked color.
+
+### Selection Palette
+
+- After a non-collapsed text selection (mouseup or keyup), `content.js` shows a floating toolbar next to the selection with five color buttons: yellow, green, blue, pink and purple.
+- The palette is a page DOM element (`.highlighter-palette`) positioned with `position: fixed` near the last rect of the selection, and clamped to the viewport.
+- `mousedown` on the palette is prevented so clicking a color does not clear the current selection.
+- Clicking a color highlights the current selection with that color.
+- The palette hides when the selection collapses, on right-click, on scroll, on resize, and after highlighting.
+- The palette does not appear for selections inside `<input>` or `<textarea>`.
 
 ### Unhighlight
 
-Two triggers:
-
-- **Right-click on highlighted text** → context menu shows "取消高亮" → `background.js` sends `"unhighlight"` → `content.js` unwraps the `<mark>` (replaces with its textContent)
-- **Click on highlighted text** → `content.js` listens for clicks on `<mark>` elements → directly unwraps that specific mark
-
-Both preserve the underlying text content.
+- **Click on highlighted text** → `content.js` listens for clicks on `<mark>` elements and directly unwraps that specific mark.
+- Unwrapping preserves the underlying text content.
 
 ### Lifetime
 
@@ -64,20 +69,23 @@ Both preserve the underlying text content.
 
 - Default: `Ctrl+Shift+H` (configurable by user at `chrome://extensions/shortcuts`)
 - Registered via `commands` in `manifest.json`
+- Fallback: `content.js` also listens for `keydown` (`Ctrl+Shift+H`) and highlights directly. This keeps the shortcut working when Chrome refuses to auto-bind the suggested key (for example, when another extension already owns the combination). The fallback only activates when text is selected, so it does not swallow the key on pages where nothing would be highlighted.
 
 ## Context Menu
 
-- Title: "高亮选中文字" — shown when text is selected
-- Title: "取消高亮" — shown when clicking on an existing highlight (a `<mark>` element)
+- Only one item: "高亮选中文字" — shown when text is selected, and applies the default highlight color.
+- There is no "取消高亮" item.
+- Chrome automatically collapses multiple visible items from the same extension into a single parent menu. Keeping exactly one item makes the entry appear directly in the context menu instead of inside a submenu.
 
-Menus are created in `background.js` on `chrome.runtime.onInstalled`.
+Menus are rebuilt in `background.js` on every service worker start using `chrome.contextMenus.removeAll()` followed by `create()`. This also removes the obsolete "取消高亮" item left by earlier versions.
 
 ## Edge Cases
 
 - **Multiple ranges**: `getSelection()` can return multiple ranges (Firefox). Iterate all ranges.
-- **Overlapping highlights**: If user highlights already-highlighted text, unwrap the existing `<mark>` first, then wrap the entire selection fresh.
+- **Overlapping highlights**: If user highlights already-highlighted text, unwrap every intersecting `<mark>` first, then wrap the entire selection with the new color.
 - **Selection across element boundaries**: `Range.surroundContents()` will fail if the selection spans partial elements. Fallback: use `Range.extractContents()` + wrap in `<mark>` + reinsert.
 - **Empty selection**: Ignore — do nothing.
+- **Palette overlapping the native menu**: `contextmenu` hides the palette so it does not cover the right-click menu.
 
 ## File Structure
 
@@ -98,16 +106,18 @@ Manual testing checklist:
 
 1. Install extension in Chrome
 2. Navigate to any article page
-3. Select text, right-click → "高亮选中文字" → verify green highlight appears
-4. Click on highlighted text → verify it unhighlights
-5. Right-click on highlighted text → "取消高亮" → verify it unhighlights
-6. Press Ctrl+Shift+H with text selected → verify highlight
-7. Refresh page → verify all highlights gone
-8. Select text that spans multiple elements (e.g., across a link boundary) → verify it works
+3. Select text → verify the floating palette appears next to the selection with five colors
+4. Click a color → verify the selection is highlighted with that color
+5. Select already highlighted text → pick another color → verify the color changes without nested `<mark>` elements
+6. Click on highlighted text → verify it unhighlights
+7. Select text, right-click → verify "高亮选中文字" appears directly (no submenu, no "取消高亮") → click → verify default highlight appears
+8. Press Ctrl+Shift+H with text selected → verify default highlight appears
+9. Right-click highlighted text → verify there is no highlighter submenu or "取消高亮" item
+10. Refresh page → verify all highlights gone
+11. Select text that spans multiple elements (e.g., across a link boundary) → verify it works
 
 ## Out of Scope
 
 - Persistent highlights across sessions
-- Multiple colors
 - Export/summary of highlighted words
 - Sync across devices
