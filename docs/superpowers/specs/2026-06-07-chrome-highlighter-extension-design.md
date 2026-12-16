@@ -26,14 +26,14 @@ User selects text → right-click menu OR Ctrl+Shift+H OR a color button next to
        ↓
 (background.js for menu/shortcut) → content.js
        ↓
-content.js wraps Selection Range in <mark> with the chosen color
+content.js wraps each selected text-node segment in <mark> with the chosen color
 ```
 
 ### Highlight
 
 1. `background.js` receives context menu click or keyboard shortcut
 2. Sends a `"highlight"` message to the active tab's content script
-3. `content.js` reads `window.getSelection()` and wraps each selected Range in a `<mark>` element whose `backgroundColor` is the chosen color. The context menu and the keyboard shortcut use the default color (yellow); the floating color palette uses the clicked color.
+3. `content.js` reads `window.getSelection()` and wraps each selected text-node segment in a `<mark>` element whose `backgroundColor` is the chosen color (multiple adjacent marks may represent one selection spanning elements). The context menu and the keyboard shortcut use the default color (yellow); the floating color palette uses the clicked color.
 
 ### Selection Palette
 
@@ -83,7 +83,7 @@ Menus are rebuilt in `background.js` on every service worker start using `chrome
 
 - **Multiple ranges**: `getSelection()` can return multiple ranges (Firefox). Iterate all ranges.
 - **Overlapping highlights**: If user highlights already-highlighted text, unwrap every intersecting `<mark>` first, then wrap the entire selection with the new color.
-- **Selection across element boundaries**: `Range.surroundContents()` will fail if the selection spans partial elements. Fallback: use `Range.extractContents()` + wrap in `<mark>` + reinsert.
+- **Selection across element/block boundaries**: `content.js` wraps each selected text-node segment in its own `<mark>` instead of wrapping whole elements. This never puts block elements (`<p>`, `<li>`, `<td>`, ...) inside an inline `<mark>`, so the DOM structure stays valid and text is not moved or lost. For recoloring, hidden placeholder spans temporarily pin the range boundaries while existing marks are unwrapped.
 - **Empty selection**: Ignore — do nothing.
 - **Palette overlapping the native menu**: `contextmenu` hides the palette so it does not cover the right-click menu.
 
@@ -115,6 +115,7 @@ Manual testing checklist:
 9. Right-click highlighted text → verify there is no highlighter submenu or "取消高亮" item
 10. Refresh page → verify all highlights gone
 11. Select text that spans multiple elements (e.g., across a link boundary) → verify it works
+12. Select text across block elements (paragraphs, list items, table cells) → verify text stays in place, nothing is lost or reordered, and each text segment is highlighted individually
 
 ## Out of Scope
 

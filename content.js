@@ -57,6 +57,15 @@ function insertBoundaryMarker(container, offset) {
 function wrapRange(range, color) {
   if (range.collapsed) return;
 
+  // 选区里没有旧高亮时直接处理，避免插入/移除占位元素带来的额外 DOM 改动
+  const hasExistingMarks = [...document.querySelectorAll(`.${MARK_CLASS}`)].some((mark) =>
+    range.intersectsNode(mark)
+  );
+  if (!hasExistingMarks) {
+    highlightTextInRange(range, color);
+    return;
+  }
+
   // 先用占位元素固定选区边界：展开已有 mark 会移动或删除选区边界所在的
   // 节点（例如选区正好是 mark 的 contents），直接操作会让 Range 失效。
   const startContainer = range.startContainer;
@@ -89,23 +98,47 @@ function wrapRange(range, color) {
 
     if (contentRange.collapsed) return;
 
-    try {
-      contentRange.surroundContents(createMark(color));
-    } catch (_e) {
-      // 跨元素边界：extractContents + wrap + reinsert
-      try {
-        const fragment = contentRange.extractContents();
-        const mark = createMark(color);
-        mark.appendChild(fragment);
-        contentRange.insertNode(mark);
-      } catch (_e2) {
-        // 放弃
-      }
-    }
+    highlightTextInRange(contentRange, color);
   } finally {
     // 出错时清理占位元素
     startMarker.remove();
     endMarker.remove();
+  }
+}
+
+function highlightTextInRange(range, color) {
+  // 逐文本节点包裹，只移动文字节点本身，不把段落、列表项、表格单元格等
+  // 块级元素塞进 <mark>。否则跨块选区会生成非法结构，文字会错位甚至消失。
+  const root = range.commonAncestorContainer;
+  const textNodes = [];
+  if (root.nodeType === Node.TEXT_NODE) {
+    textNodes.push(root);
+  } else {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      if (range.intersectsNode(node)) {
+        textNodes.push(node);
+      }
+      node = walker.nextNode();
+    }
+  }
+
+  for (const node of textNodes) {
+    let start = 0;
+    let end = node.nodeValue.length;
+    if (node === range.startContainer) start = range.startOffset;
+    if (node === range.endContainer) end = range.endOffset;
+    if (start >= end) continue;
+
+    const textRange = document.createRange();
+    textRange.setStart(node, start);
+    textRange.setEnd(node, end);
+    try {
+      textRange.surroundContents(createMark(color));
+    } catch (_e) {
+      // 单个文本节点内不应失败；失败就跳过这一段
+    }
   }
 }
 
