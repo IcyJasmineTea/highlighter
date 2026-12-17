@@ -359,7 +359,7 @@ let summaryPanel = null;
 let summaryTitle = null;
 let summaryBody = null;
 let summaryToggle = null;
-let summaryCollapsed = false;
+let summaryCollapsed = true;
 
 function getColorName(color) {
   const entry = HIGHLIGHT_COLORS.find((item) => item.value === color);
@@ -461,6 +461,46 @@ function ensureSummaryPanel() {
   return panel;
 }
 
+function setSummaryBodyCollapsed(collapsed) {
+  if (collapsed) {
+    // 视觉上收起，但文字仍留在页面内容/无障碍树中，页面助手仍可读取
+    Object.assign(summaryBody.style, {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      margin: '-1px',
+      padding: '0',
+      overflow: 'hidden',
+      clip: 'rect(0, 0, 0, 0)',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
+      border: '0',
+      pointerEvents: 'none',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '4px'
+    });
+  } else {
+    Object.assign(summaryBody.style, {
+      position: '',
+      width: '',
+      height: '',
+      margin: '',
+      padding: '',
+      overflow: '',
+      clip: '',
+      clipPath: '',
+      whiteSpace: '',
+      border: '',
+      pointerEvents: '',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '4px',
+      marginTop: '6px'
+    });
+  }
+}
+
 function renderSummary() {
   const entries = [...highlightGroups.entries()];
   if (entries.length === 0) {
@@ -477,7 +517,7 @@ function renderSummary() {
   summaryTitle.textContent = `高亮内容（${entries.length}）`;
   summaryToggle.textContent = summaryCollapsed ? '+' : '–';
   summaryToggle.setAttribute('aria-expanded', String(!summaryCollapsed));
-  summaryBody.style.display = summaryCollapsed ? 'none' : 'flex';
+  setSummaryBodyCollapsed(summaryCollapsed);
   summaryBody.textContent = '';
 
   entries.forEach(([, group], index) => {
