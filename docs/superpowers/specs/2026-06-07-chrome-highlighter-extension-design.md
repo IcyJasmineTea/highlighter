@@ -52,9 +52,17 @@ content.js wraps each selected text-node segment in <mark> with the chosen color
 - Unwrapping preserves the underlying text content.
 - The click listener is registered on `window` in the capture phase and injected at `document_start`; it uses `event.composedPath()` to locate the mark. This keeps unhighlighting working on pages that call `stopPropagation()` in their own click handlers (common in SPA/React pages) and for marks inside shadow DOM.
 
+### Highlight Summary for AI Side Panels
+
+- Chrome's built-in Gemini ("Ask Gemini") side panel reads the current page's content; there is no public extension API for pushing custom context into it (Chromium's internal `glicPrivate` API is limited to privileged/component extensions).
+- To make highlights visible to page-context readers, `content.js` appends a fixed summary panel (`div.highlighter-summary`) to `document.body` whenever highlights exist. It lists every highlight occurrence in order with its color name and selected text, e.g. `第 1 次（黄色）：selected text`. The panel is part of the page DOM, `innerText` and accessibility tree and stays inside the viewport.
+- The summary updates when a highlight is added or cancelled; it is hidden and cleared when no highlights remain. A button collapses or expands the list.
+- Selections inside the summary panel itself are ignored by the highlight/palette logic.
+
 ### Lifetime
 
 - All highlight state is in the DOM (`<mark>` elements)
+- The highlight summary panel is derived from in-memory highlight occurrences and disappears on page refresh
 - No data is persisted to storage
 - Page refresh clears all highlights
 
@@ -123,9 +131,11 @@ Manual testing checklist:
 12. Select text across block elements (paragraphs, list items, table cells) → verify text stays in place, nothing is lost or reordered, and each text segment is highlighted individually
 13. Highlight a paragraph, then highlight a second passage that partially overlaps it → verify the old highlight is preserved under the overlap; cancel each occurrence separately and verify the other stays intact
 14. On an SPA page whose click handlers stop event propagation → verify clicking a highlight still cancels it
+15. Highlight text → verify the bottom-right summary panel appears within the viewport and lists each occurrence with its color and text; ask Gemini in Chrome about the highlighted content and verify it can reference the summary
+16. Cancel a highlight → verify the summary list updates; with no highlights left, verify the panel is hidden
 
 ## Out of Scope
 
 - Persistent highlights across sessions
-- Export/summary of highlighted words
+- Exporting highlights to files
 - Sync across devices

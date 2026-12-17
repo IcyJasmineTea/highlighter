@@ -21,6 +21,9 @@ function createGroupId() {
   return `${GROUP_PREFIX}-${groupSequence}`;
 }
 
+// 按高亮顺序记录每一次高亮，用于生成供页面内 AI 侧边栏读取的摘要
+const highlightGroups = new Map();
+
 // --- 消息处理 ---
 
 chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
@@ -40,18 +43,30 @@ function resolveColor(color) {
 function highlightSelection(color) {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed) return;
+  if (isOwnUiSelection(selection)) return;
 
   const fill = resolveColor(color);
+  const text = selection.toString().replace(/\s+/g, ' ').trim();
   const groupId = createGroupId();
   const ranges = [];
   for (let i = 0; i < selection.rangeCount; i++) {
     ranges.push(selection.getRangeAt(i));
   }
 
+  let created = 0;
   for (const range of ranges) {
-    highlightTextInRange(range, fill, groupId);
+    created += highlightTextInRange(range, fill, groupId);
   }
 
+  if (created > 0) {
+    highlightGroups.set(groupId, {
+      color: fill,
+      colorName: getColorName(fill),
+      text
+    });
+  }
+
+  updateSummaryPanel();
   selection.removeAllRanges();
   hidePalette();
 }
@@ -60,6 +75,7 @@ function highlightTextInRange(range, color, groupId) {
   // 逐文本节点包裹，只移动文字节点本身，不把段落、列表项、表格单元格等
   // 块级元素塞进 <mark>。否则跨块选区会生成非法结构，文字会错位甚至消失。
   // 与已有高亮重叠时直接嵌套新的 <mark>，按“次”叠加，不展开旧高亮。
+  let created = 0;
   const root = range.commonAncestorContainer;
   const textNodes = [];
   if (root.nodeType === Node.TEXT_NODE) {
@@ -87,10 +103,13 @@ function highlightTextInRange(range, color, groupId) {
     textRange.setEnd(node, end);
     try {
       textRange.surroundContents(createMark(color, groupId));
+      created += 1;
     } catch (_e) {
       // 单个文本节点内不应失败；失败就跳过这一段
     }
   }
+
+  return created;
 }
 
 function createMark(color, groupId) {
@@ -120,6 +139,8 @@ function unwrapMarkGroup(mark) {
   for (const item of marks) {
     unwrapMark(item);
   }
+  highlightGroups.delete(groupId);
+  updateSummaryPanel();
 }
 
 function unwrapMark(mark) {
@@ -242,6 +263,17 @@ function isTextControlSelection(selection) {
   return Boolean(element && element.closest('input, textarea'));
 }
 
+function isOwnUiSelection(selection) {
+  const anchor = selection.anchorNode;
+  const element =
+    anchor &&
+    (anchor.nodeType === Node.ELEMENT_NODE ? anchor : anchor.parentElement);
+  return Boolean(
+    element &&
+      element.closest('.highlighter-summary, .highlighter-palette')
+  );
+}
+
 function getSelectionRect(selection) {
   const range = selection.getRangeAt(0);
   const rects = range.getClientRects();
@@ -260,7 +292,8 @@ function showPalette() {
     !selection ||
     selection.isCollapsed ||
     selection.rangeCount === 0 ||
-    isTextControlSelection(selection)
+    isTextControlSelection(selection) ||
+    isOwnUiSelection(selection)
   ) {
     hidePalette();
     return;
@@ -319,6 +352,168 @@ document.addEventListener('selectionchange', () => {
 document.addEventListener('contextmenu', hidePalette, true);
 window.addEventListener('scroll', hidePalette, true);
 window.addEventListener('resize', hidePalette, true);
+
+// --- 页面内高亮摘要（供 Gemini 等能读取页面内容的侧边栏使用） ---
+
+let summaryPanel = null;
+let summaryTitle = null;
+let summaryBody = null;
+let summaryToggle = null;
+let summaryCollapsed = false;
+
+function getColorName(color) {
+  const entry = HIGHLIGHT_COLORS.find((item) => item.value === color);
+  return entry ? entry.name : '高亮';
+}
+
+function ensureSummaryPanel() {
+  if (summaryPanel) return summaryPanel;
+
+  const panel = document.createElement('div');
+  panel.className = 'highlighter-summary';
+  panel.setAttribute('role', 'complementary');
+  panel.setAttribute('aria-label', 'Highlighter summary');
+  Object.assign(panel.style, {
+    position: 'fixed',
+    right: '16px',
+    bottom: '16px',
+    zIndex: '2147483646',
+    boxSizing: 'border-box',
+    maxWidth: 'min(360px, calc(100vw - 32px))',
+    maxHeight: '45vh',
+    overflow: 'auto',
+    padding: '10px 12px',
+    borderRadius: '12px',
+    background: '#ffffff',
+    color: '#111827',
+    border: '1px solid rgba(0, 0, 0, 0.12)',
+    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+    fontSize: '12px',
+    lineHeight: '1.5',
+    textAlign: 'left',
+    whiteSpace: 'normal',
+    wordBreak: 'break-word',
+    display: 'none'
+  });
+
+  const header = document.createElement('div');
+  Object.assign(header.style, {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px'
+  });
+
+  const title = document.createElement('span');
+  Object.assign(title.style, {
+    fontWeight: '600',
+    fontSize: '12px',
+    color: '#111827'
+  });
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.title = '收起/展开高亮摘要';
+  toggle.setAttribute('aria-label', '收起或展开高亮摘要');
+  Object.assign(toggle.style, {
+    flex: '0 0 auto',
+    width: '20px',
+    height: '20px',
+    padding: '0',
+    border: 'none',
+    borderRadius: '4px',
+    background: 'transparent',
+    color: '#374151',
+    cursor: 'pointer',
+    fontSize: '14px',
+    lineHeight: '1'
+  });
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    summaryCollapsed = !summaryCollapsed;
+    renderSummary();
+  });
+
+  const body = document.createElement('div');
+  Object.assign(body.style, {
+    marginTop: '6px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px'
+  });
+
+  header.appendChild(title);
+  header.appendChild(toggle);
+  panel.appendChild(header);
+  panel.appendChild(body);
+
+  // 阻止页面上的点击处理器干扰摘要面板
+  for (const type of ['pointerdown', 'mousedown', 'click']) {
+    panel.addEventListener(type, (event) => event.stopPropagation());
+  }
+
+  (document.body || document.documentElement).appendChild(panel);
+  summaryPanel = panel;
+  summaryTitle = title;
+  summaryBody = body;
+  summaryToggle = toggle;
+  return panel;
+}
+
+function renderSummary() {
+  const entries = [...highlightGroups.entries()];
+  if (entries.length === 0) {
+    if (summaryPanel) {
+      summaryPanel.style.display = 'none';
+      summaryTitle.textContent = '';
+      summaryBody.textContent = '';
+    }
+    return;
+  }
+
+  const panel = ensureSummaryPanel();
+  panel.style.display = 'block';
+  summaryTitle.textContent = `高亮内容（${entries.length}）`;
+  summaryToggle.textContent = summaryCollapsed ? '+' : '–';
+  summaryToggle.setAttribute('aria-expanded', String(!summaryCollapsed));
+  summaryBody.style.display = summaryCollapsed ? 'none' : 'flex';
+  summaryBody.textContent = '';
+
+  entries.forEach(([, group], index) => {
+    const row = document.createElement('div');
+    Object.assign(row.style, {
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: '6px'
+    });
+
+    const dot = document.createElement('span');
+    Object.assign(dot.style, {
+      flex: '0 0 auto',
+      width: '9px',
+      height: '9px',
+      marginTop: '4px',
+      borderRadius: '50%',
+      backgroundColor: group.color
+    });
+
+    const text = document.createElement('span');
+    text.style.flex = '1 1 auto';
+    text.textContent = `第 ${index + 1} 次（${group.colorName}）：${
+      group.text || '（空白选区）'
+    }`;
+
+    row.appendChild(dot);
+    row.appendChild(text);
+    summaryBody.appendChild(row);
+  });
+}
+
+function updateSummaryPanel() {
+  if (highlightGroups.size === 0 && !summaryPanel) return;
+  renderSummary();
+}
 
 // --- 键盘快捷键兜底 ---
 // chrome.commands 的快捷键可能因为与其他扩展冲突而没有被 Chrome 自动绑定，

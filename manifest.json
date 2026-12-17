@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Text Highlighter",
   "version": "1.0",
-  "description": "选中文字后按快捷键、右键或在选区旁点击颜色按钮高亮（多种颜色），刷新页面后消失。非常适合阅读英文文章时标记生词。",
+  "description": "选中文字后按快捷键、右键或在选区旁点击颜色按钮高亮（多种颜色）；右下角同步生成高亮摘要，可供 Gemini 等页面助手读取。刷新页面后消失。",
   "permissions": [
     "contextMenus",
     "activeTab"
