@@ -50,6 +50,7 @@ content.js wraps each selected text-node segment in <mark> with the chosen color
 - Every highlight action assigns one shared group id (`data-highlight-group`) to all `<mark>` elements it creates. Clicking any segment of a selection that spans multiple text nodes or block elements therefore removes the entire highlight from that action, while separate highlight actions remain independent.
 - Highlight occurrences stack: overlapping highlights are nested `<mark>` elements, each with its own group id. Clicking the topmost mark removes only that group and reveals the earlier highlight underneath. Clicking an older highlight outside an overlap removes only that older group, leaving newer groups intact. An overlap may show the topmost color visually, but no earlier occurrence is deleted.
 - Unwrapping preserves the underlying text content.
+- The click listener is registered on `window` in the capture phase and injected at `document_start`; it uses `event.composedPath()` to locate the mark. This keeps unhighlighting working on pages that call `stopPropagation()` in their own click handlers (common in SPA/React pages) and for marks inside shadow DOM.
 
 ### Lifetime
 
@@ -66,6 +67,8 @@ content.js wraps each selected text-node segment in <mark> with the chosen color
 ## Content Script Matching
 
 `"matches": ["<all_urls>"]` — inject into all HTTP/HTTPS pages.
+
+Content scripts run at `document_start` so the capture-phase click listener is registered before page scripts can intercept clicks.
 
 ## Keyboard Shortcut
 
@@ -119,6 +122,7 @@ Manual testing checklist:
 11. Select text that spans multiple elements (e.g., across a link boundary) → verify it works
 12. Select text across block elements (paragraphs, list items, table cells) → verify text stays in place, nothing is lost or reordered, and each text segment is highlighted individually
 13. Highlight a paragraph, then highlight a second passage that partially overlaps it → verify the old highlight is preserved under the overlap; cancel each occurrence separately and verify the other stays intact
+14. On an SPA page whose click handlers stop event propagation → verify clicking a highlight still cancels it
 
 ## Out of Scope
 

@@ -111,9 +111,12 @@ function unwrapMarkGroup(mark) {
     return;
   }
 
-  const marks = [...document.querySelectorAll(`.${MARK_CLASS}`)].filter(
-    (item) => item.dataset.highlightGroup === groupId
-  );
+  const root = mark.getRootNode();
+  const marks = root.querySelectorAll
+    ? [...root.querySelectorAll(`.${MARK_CLASS}`)].filter(
+        (item) => item.dataset.highlightGroup === groupId
+      )
+    : [];
   for (const item of marks) {
     unwrapMark(item);
   }
@@ -134,12 +137,32 @@ function unwrapMark(mark) {
 
 // --- 点击已高亮文字直接取消 ---
 
-document.addEventListener('click', (event) => {
-  const mark = event.target.closest(`.${MARK_CLASS}`);
-  if (mark) {
-    unwrapMarkGroup(mark);
+function findMarkInEvent(event) {
+  // composedPath 同时覆盖页面嵌套 <mark> 和 shadow DOM 内部的情况
+  const path =
+    typeof event.composedPath === 'function' ? event.composedPath() : [];
+  for (const node of path) {
+    if (node && node.classList && node.classList.contains(MARK_CLASS)) {
+      return node;
+    }
   }
-});
+
+  const target = event.target;
+  return target && target.closest ? target.closest(`.${MARK_CLASS}`) : null;
+}
+
+// 在 window 的捕获阶段监听：某些页面会在自己的 click 处理器里调用
+// stopPropagation()，如果监听冒泡阶段，点击事件到不了 document。
+window.addEventListener(
+  'click',
+  (event) => {
+    const mark = findMarkInEvent(event);
+    if (mark) {
+      unwrapMarkGroup(mark);
+    }
+  },
+  true
+);
 
 // --- 选中文字后显示颜色按钮 ---
 

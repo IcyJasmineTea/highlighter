@@ -14,7 +14,8 @@
     {
       "matches": ["<all_urls>"],
       "js": ["content.js"],
-      "all_frames": false
+      "all_frames": false,
+      "run_at": "document_start"
     }
   ],
   "icons": {
